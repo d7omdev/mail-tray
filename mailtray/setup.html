@@ -4,163 +4,195 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>Set up · Mail Tray</title>
+<title>Set up Mail Tray</title>
 <style nonce="__NONCE__">
 :root {
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  color: #20333c; background: #f6f8f7; line-height: 1.5;
-  --ink: #20333c; --muted: #52656e; --accent: #145d70;
-  --line: #d9e3e3; --focus: #18758d;
+  --paper: #edeff3; --surface: #fff; --ink: #172033; --muted: #586276;
+  --line: #d9dde5; --blue: #2343d0; --blue-dark: #1a33a6; --blue-wash: #e8ecfc;
+  --red: #c42b33; --red-wash: #fbeaeb; --green: #1d7a4c; --green-wash: #e5f3ec;
+  --radius-lg: 14px; --radius: 9px;
+  font: 15px/1.5 "Adwaita Sans", Cantarell, "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink); background: var(--paper);
 }
 * { box-sizing: border-box; }
-body { margin: 0; }
-button, input, select { font: inherit; }
+body { margin: 0; min-height: 100vh; }
+button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
-a { color: var(--accent); text-underline-offset: 3px; }
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+h1, h2, h3, p { margin: 0; }
+a { color: var(--blue); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 [hidden] { display: none !important; }
-::selection { background: #c3e4e5; color: var(--ink); }
-.topbar { background: #183b47; color: white; }
-.topbar-inner { max-width: 1120px; margin: auto; padding: 15px 28px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
-.brand { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
-.brand img { width: 34px; height: 34px; }
-.topbar-note { color: #d5e5e9; font-size: 13px; }
-main { max-width: 1120px; margin: auto; padding: 42px 28px 72px; }
-h1, h2, h3, p { margin-top: 0; }
-h1 { font-size: clamp(32px, 4vw, 44px); line-height: 1.13; letter-spacing: -.035em; margin-bottom: 11px; }
-h2 { font-size: 20px; line-height: 1.25; letter-spacing: -.02em; }
-h3 { font-size: 16px; letter-spacing: -.01em; }
-p { margin-bottom: 0; }
-.lead { color: var(--muted); max-width: 68ch; font-size: 15px; }
-.overview { display: grid; grid-template-columns: minmax(0,1fr) 290px; gap: 32px; align-items: start; }
-.status { display: flex; align-items: start; gap: 11px; padding: 13px 15px; background: #e9f2f2; border: 1px solid #d2e2e2; border-radius: 12px; overflow-wrap: anywhere; }
-.status[data-stage="error"] { background: #fff1eb; border-color: #efcec0; }
-.status[data-stage="connected"], .status[data-stage="removed"] { background: #eaf4ee; border-color: #cce3d4; }
-.status-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #267b90; margin-top: 6px; }
-.status[data-stage="error"] .status-dot { background: #b75034; }
-.status[data-stage="connected"] .status-dot, .status[data-stage="removed"] .status-dot { background: #2b7958; }
-.status[data-stage="authorizing"] .status-dot { animation: breathe 1.5s ease-in-out infinite; }
-@keyframes breathe { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .status-dot { animation: none !important; } }
-.status strong { display: block; font-size: 14px; }
-.status p { font-size: 13px; color: #45606b; margin-top: 2px; }
-.accounts-section { margin-top: 34px; padding: 20px 0 17px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.section-heading { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; margin-bottom: 14px; }
-.section-heading h2 { margin: 0; }
-.section-heading p { font-size: 13px; color: var(--muted); }
-.accounts { list-style: none; padding: 0; margin: 0; }
-.accounts li { display: flex; align-items: center; gap: 12px; padding: 10px 0; min-width: 0; }
+::selection { background: var(--blue-wash); }
+
+.airmail { height: 6px; background: repeating-linear-gradient(-45deg,
+  var(--red) 0 14px, var(--surface) 14px 22px, var(--blue) 22px 36px, var(--surface) 36px 44px); }
+
+.window { max-width: 720px; margin: 0 auto; padding: 28px 24px 56px; }
+.titlebar { display: flex; align-items: center; gap: 12px; }
+.titlebar img { width: 40px; height: 40px; }
+.titlebar h1 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.titlebar p { color: var(--muted); font-size: 13px; }
+.titlebar .ghost { margin-left: auto; }
+
+.status { display: flex; align-items: center; gap: 12px; margin-top: 24px; padding: 12px 16px;
+  border-radius: var(--radius); background: var(--blue-wash); color: #1b2a6b; overflow-wrap: anywhere; }
+.status-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); }
+.status strong { font-weight: 650; }
+.status p { font-size: 14px; }
+.status[data-stage="connected"], .status[data-stage="removed"] { background: var(--green-wash); color: #14482f; }
+.status[data-stage="connected"] .status-dot, .status[data-stage="removed"] .status-dot { background: var(--green); }
+.status[data-stage="error"] { background: var(--red-wash); color: #6e1a1f; }
+.status[data-stage="error"] .status-dot { background: var(--red); }
+.status[data-stage="authorizing"] .status-dot { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(.55); opacity: .5; } }
+
+.group { margin-top: 32px; }
+.group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 4px 10px; }
+.group-head h2 { font-size: 15px; font-weight: 700; }
+.group-head span { color: var(--muted); font-size: 13px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  box-shadow: 0 1px 2px rgba(23, 32, 51, .05); }
+
+.accounts { list-style: none; margin: 0; padding: 0; }
+.accounts li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; min-width: 0; }
 .accounts li + li { border-top: 1px solid var(--line); }
-.accounts img { width: 30px; height: 30px; object-fit: contain; flex: none; }
-.account-identity { min-width: 0; flex: 1; }
-.account-identity strong { display: block; overflow-wrap: anywhere; font-size: 14px; }
-.account-identity small { display: block; color: #40745a; font-size: 12px; }
-.remove-button { border: 1px solid transparent; background: none; color: #984c39; border-radius: 8px; padding: 8px 10px; font-weight: 600; font-size: 13px; white-space: nowrap; }
-.remove-button:hover { background: #fcebe5; }
-.workspace { margin-top: 36px; display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(300px, .96fr); gap: 48px; align-items: start; }
-.connect-panel { background: white; border: 1px solid var(--line); border-radius: 14px; padding: 30px; }
-.connect-panel h2 { margin-bottom: 6px; }
-.supporting { color: var(--muted); font-size: 14px; }
-.provider-tabs { display: flex; gap: 8px; margin: 25px 0 22px; }
-.provider-tabs button { flex: 1; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 1px solid var(--line); background: white; color: var(--ink); border-radius: 9px; font-weight: 650; transition: background-color .16s, border-color .16s; }
-.provider-tabs button:hover { background: #f1f7f6; }
-.provider-tabs button[aria-pressed="true"] { background: #e9f4f3; border-color: #69a8ae; box-shadow: inset 0 0 0 1px #69a8ae; }
-.provider-tabs img { width: 23px; height: 23px; object-fit: contain; }
-.connect-panel h3 { margin-bottom: 3px; }
-.field { margin-top: 17px; }
-.field label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 6px; }
+.accounts img { width: 28px; height: 28px; object-fit: contain; flex: none; }
+.account-identity { flex: 1; min-width: 0; }
+.account-identity strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.account-identity small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.account-identity small::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.empty { padding: 18px 16px; color: var(--muted); font-size: 14px; }
+
+.connect { padding: 20px; }
+.segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 11px; background: var(--paper); }
+.segmented button { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 42px;
+  border: 0; border-radius: 8px; background: transparent; font-weight: 600; color: var(--muted);
+  transition: background-color .15s, color .15s; }
+.segmented button:hover { color: var(--ink); }
+.segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink);
+  box-shadow: 0 1px 3px rgba(23, 32, 51, .14); }
+.segmented img { width: 20px; height: 20px; object-fit: contain; }
+
+.guide { margin-top: 18px; border: 1px solid var(--line); border-radius: var(--radius); }
+.guide summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer;
+  font-weight: 600; list-style: none; border-radius: var(--radius); }
+.guide summary::-webkit-details-marker { display: none; }
+.guide summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border: solid var(--muted);
+  border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); transition: transform .15s; }
+.guide[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
+.guide summary:hover { background: #f6f7f9; }
+.guide summary span { color: var(--muted); font-weight: 400; font-size: 13px; white-space: nowrap; }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0 14px 6px; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr auto; gap: 4px 12px;
+  align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.steps li::before { content: counter(step); display: grid; place-items: center; width: 24px; height: 24px;
+  border-radius: 50%; background: var(--blue-wash); color: var(--blue); font-size: 12px; font-weight: 700; }
+.steps strong { font-weight: 600; font-size: 14px; }
+.steps p { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.steps a, .steps .step-action { white-space: nowrap; font-size: 13px; font-weight: 600; text-decoration: none;
+  padding: 5px 10px; border-radius: 7px; color: var(--blue); background: transparent; border: 1px solid var(--line); }
+.steps a:hover, .steps .step-action:hover { background: var(--blue-wash); border-color: transparent; }
+.redirect-input { width: 100%; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px;
+  background: #f6f7f9; font: 13px/1.4 "Adwaita Mono", ui-monospace, monospace; }
+
+form { margin-top: 18px; }
+.field + .field { margin-top: 14px; }
+.field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
 .field label span { color: var(--muted); font-weight: 400; }
-.field input, .field select, .redirect-input { width: 100%; border: 1px solid #bdced0; border-radius: 8px; background: white; padding: 10px 12px; min-height: 44px; color: var(--ink); }
-.field input::placeholder { color: #687982; }
-.hint { color: var(--muted); font-size: 12px; margin-top: 7px; }
-.guide-link { display: inline-block; margin-top: 7px; font-size: 13px; }
-.primary { background: #185d70; color: white; border: 1px solid #185d70; border-radius: 8px; min-height: 44px; padding: 9px 16px; font-weight: 650; }
-.primary:hover { background: #104d60; }
-.primary:disabled { opacity: .55; cursor: wait; }
-.connect-panel .primary { width: 100%; margin-top: 21px; }
-.form-error, .dialog-error { color: #a33d25; font-size: 13px; min-height: 20px; margin-top: 8px; }
-.mailbox { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
-.mailbox label { display: block; font-weight: 650; font-size: 13px; }
-.mailbox select { width: 100%; margin-top: 7px; padding: 10px; border: 1px solid #bdced0; border-radius: 8px; }
-.guide { padding: 8px 0; }
-.guide h2 { margin-bottom: 4px; }
-.guide ol { list-style: none; counter-reset: step; padding: 0; margin: 21px 0 0; }
-.guide li { counter-increment: step; display: grid; grid-template-columns: 24px 1fr; column-gap: 12px; padding: 0 0 21px; }
-.guide li::before { content: counter(step); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #e5edef; font-weight: 700; font-size: 12px; color: #35616c; }
-.guide li + li { border-top: 1px solid var(--line); padding-top: 18px; }
-.guide li + li::before { margin-top: 0; }
-.guide li strong { font-size: 14px; }
-.guide li p { color: var(--muted); font-size: 13px; margin-top: 4px; }
-.guide li a { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 650; }
-.guide li a:hover { text-decoration-thickness: 2px; }
-.redirect-input { margin-top: 10px; font-size: 12px; }
-.secondary { border: 1px solid #9db6bd; background: white; color: var(--accent); border-radius: 8px; min-height: 40px; padding: 8px 14px; font-weight: 650; }
-.secondary:hover { background: #f0f5f4; }
-.guide .secondary { margin-top: 8px; font-size: 12px; }
-footer { border-top: 1px solid var(--line); max-width: 1120px; margin: 0 auto; padding: 22px 28px 40px; color: var(--muted); font-size: 13px; display: flex; justify-content: space-between; gap: 18px; align-items: center; }
-footer a { color: var(--muted); }
-footer .secondary { background: transparent; font-size: 12px; }
-dialog { width: min(420px, calc(100vw - 36px)); border: 1px solid var(--line); border-radius: 14px; padding: 25px; color: var(--ink); background: white; box-shadow: 0 18px 52px rgba(0,0,0,.18); }
-dialog::backdrop { background: rgba(14,34,42,.54); }
-dialog h2 { margin-bottom: 9px; }
-dialog p { font-size: 14px; color: var(--muted); }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 25px; }
-.danger { min-height: 40px; padding: 8px 14px; color: white; background: #a8422f; border: 1px solid #a8422f; border-radius: 8px; font-weight: 650; }
-.danger:hover { background: #8c3324; }
-.danger:disabled { opacity: .55; cursor: wait; }
-@media (max-width: 850px) {
-  main { padding: 30px 20px 54px; }
-  .overview { grid-template-columns: 1fr; gap: 17px; }
-  .workspace { grid-template-columns: 1fr; gap: 25px; margin-top: 26px; }
-  .guide { padding: 0; }
-  .topbar-inner { padding: 13px 20px; }
-  footer { padding: 20px 20px 35px; }
-}
-@media (max-width: 480px) {
-  .topbar-note { display: none; }
-  .connect-panel { padding: 22px 18px; }
-  .provider-tabs button { gap: 6px; padding: 6px 4px; white-space: nowrap; font-size: 14px; }
-  .accounts-section { margin-top: 24px; }
-  .section-heading { display: block; }
-  .section-heading p { margin-top: 4px; }
-  .accounts li { gap: 9px; }
-  .remove-button { padding: 8px 5px; }
-  footer { align-items: start; flex-direction: column; }
+.field input, .field select, .mailbox select { width: 100%; min-height: 44px; padding: 10px 12px;
+  border: 1px solid #c3c9d4; border-radius: var(--radius); background: var(--surface); }
+.field input:hover, .field select:hover { border-color: #9aa3b3; }
+.field input::placeholder { color: #7b8496; }
+.hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.form-actions { display: flex; align-items: center; gap: 14px; margin-top: 18px; }
+.form-actions .hint { margin: 0; }
+.primary { flex: none; min-height: 44px; padding: 10px 20px; border: 0; border-radius: var(--radius);
+  background: var(--blue); color: #fff; font-weight: 650; }
+.primary:hover { background: var(--blue-dark); }
+.primary:active { transform: translateY(1px); }
+.primary:disabled { opacity: .5; cursor: progress; transform: none; }
+.form-error, .dialog-error { color: var(--red); font-size: 14px; min-height: 21px; margin-top: 10px; }
+.form-error:empty, .dialog-error:empty { min-height: 0; margin: 0; }
+.mailbox { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.mailbox label { display: block; font-weight: 600; margin-bottom: 6px; }
+.mailbox .primary { margin-top: 12px; }
+
+.ghost, .remove-button { min-height: 36px; padding: 6px 12px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; font-size: 14px; font-weight: 600; }
+.ghost { color: var(--muted); border-color: var(--line); background: var(--surface); }
+.ghost:hover { color: var(--ink); border-color: #b9c0cc; }
+.remove-button { color: var(--red); }
+.remove-button:hover { background: var(--red-wash); }
+.footnote { margin: 28px 4px 0; color: var(--muted); font-size: 13px; }
+
+dialog { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: var(--radius-lg);
+  background: var(--surface); color: var(--ink); box-shadow: 0 24px 60px rgba(23, 32, 51, .28); }
+dialog::backdrop { background: rgba(23, 32, 51, .45); }
+dialog h2 { font-size: 18px; margin-bottom: 6px; }
+dialog p { color: var(--muted); font-size: 14px; }
+#remove-description { color: var(--ink); font-weight: 600; margin-bottom: 10px; overflow-wrap: anywhere; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.danger { min-height: 40px; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--red); color: #fff; font-weight: 650; }
+.danger:hover { background: #a3222a; }
+.danger:disabled { opacity: .5; cursor: progress; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (max-width: 560px) {
+  .window { padding: 20px 14px 40px; }
+  .titlebar p { display: none; }
+  .connect { padding: 14px; }
+  .steps li { grid-template-columns: 26px 1fr; }
+  .steps a, .steps .step-action { grid-column: 2; justify-self: start; margin-top: 6px; }
+  .form-actions { flex-direction: column; align-items: stretch; }
+  .accounts li { padding: 12px; gap: 10px; }
 }
 </style>
 </head>
 <body>
-<header class="topbar"><div class="topbar-inner">
-  <div class="brand"><img src="/icons/mail-tray.png" alt="">Mail Tray</div>
-  <span class="topbar-note">Private setup on this computer</span>
-</div></header>
-<main>
-  <div class="overview">
-    <div>
-      <h1>Your inbox, in the tray.</h1>
-      <p class="lead">Connect Gmail or Zoho with read-only access. Your mail password stays with your provider; OAuth credentials are kept in your desktop keyring.</p>
-    </div>
-    <div id="status" class="status" data-stage="ready" role="status" aria-live="polite">
-      <span class="status-dot" aria-hidden="true"></span>
-      <div><strong id="status-title">Ready to connect</strong><p id="status-message">Choose a provider to get started.</p></div>
-    </div>
+<div class="airmail" aria-hidden="true"></div>
+<main class="window">
+  <header class="titlebar">
+    <img src="/icons/mail-tray.png" alt="">
+    <div><h1>Mail Tray</h1><p>Notifications for Gmail and Zoho Mail, read-only</p></div>
+    <button id="close" class="ghost" type="button">Close setup</button>
+  </header>
+
+  <div id="status" class="status" data-stage="ready" role="status" aria-live="polite">
+    <span class="status-dot" aria-hidden="true"></span>
+    <p><strong id="status-title">Ready to connect</strong> <span id="status-message">Choose a provider to get started.</span></p>
   </div>
 
-  <section id="accounts-section" class="accounts-section" aria-labelledby="accounts-heading" hidden>
-    <div class="section-heading"><h2 id="accounts-heading">Connected accounts</h2><p>Manage the inboxes this app checks.</p></div>
-    <ul class="accounts" id="accounts"></ul>
+  <section class="group" aria-labelledby="accounts-heading">
+    <div class="group-head"><h2 id="accounts-heading">Accounts</h2><span id="account-count"></span></div>
+    <div class="panel">
+      <ul class="accounts" id="accounts"></ul>
+      <p class="empty" id="accounts-empty">No accounts yet. Add one below and Mail Tray starts checking it right away.</p>
+    </div>
   </section>
 
-  <div class="workspace">
-    <section class="connect-panel" aria-labelledby="connect-heading">
-      <h2 id="connect-heading">Add an account</h2>
-      <p class="supporting">Choose your provider, then sign in with your own OAuth client.</p>
-      <div class="provider-tabs" role="group" aria-label="Mail provider">
+  <section class="group" aria-labelledby="connect-heading">
+    <div class="group-head"><h2 id="connect-heading">Add an account</h2></div>
+    <div class="panel connect">
+      <div class="segmented" role="group" aria-label="Mail provider">
         <button type="button" data-provider="gmail" aria-pressed="true"><img src="/icons/gmail.png" alt="">Gmail</button>
         <button type="button" data-provider="zoho" aria-pressed="false"><img src="/icons/zoho.png" alt="">Zoho Mail</button>
       </div>
-      <h3 id="provider-heading">Connect Gmail</h3>
-      <p class="supporting">Need a client ID? Follow the guide <a href="#guide">on this page</a> first.</p>
+
+      <details class="guide" id="guide" open>
+        <summary>First time? Create an OAuth client <span id="guide-length">4 steps</span></summary>
+        <ol class="steps" id="gmail-guide">
+          <li><div><strong>Create a Google Cloud project</strong><p>Keep it separate from other apps, and check the project selector on each page below.</p></div><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Open ↗</a></li>
+          <li><div><strong>Enable the Gmail API</strong><p>Use the same project as your OAuth client.</p></div><a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener noreferrer">Open ↗</a></li>
+          <li><div><strong>Add yourself as a test user</strong><p>In Testing mode, add the exact Google account you'll sign in with.</p></div><a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Open ↗</a></li>
+          <li><div><strong>Create a Desktop app client</strong><p>Choose <b>Desktop app</b>, then copy its client ID and secret into the form below.</p></div><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Open ↗</a></li>
+        </ol>
+        <ol class="steps" id="zoho-guide" hidden>
+          <li><div><strong>Open the Zoho API Console</strong><p>Sign in with the Zoho account whose mailbox you want to connect.</p></div><a href="https://api-console.zoho.com/" target="_blank" rel="noopener noreferrer">Open ↗</a></li>
+          <li><div><strong>Create a Server-based Application</strong><p>Set this as the authorized redirect URI:</p><input class="redirect-input" id="redirect" value="http://127.0.0.1:8765/callback" readonly aria-label="Zoho redirect URI"></div><button id="copy-redirect" class="step-action" type="button">Copy</button></li>
+          <li><div><strong>Copy the client ID and secret</strong><p>Then pick the matching data center below. Mail Tray only asks for read-only access.</p></div></li>
+        </ol>
+      </details>
+
       <form id="connect" autocomplete="off">
         <input type="hidden" name="provider" id="provider" value="gmail">
         <div class="field" id="region-field" hidden>
@@ -170,14 +202,16 @@ dialog p { font-size: 14px; color: var(--muted); }
             <option value="in">India (.in)</option><option value="com.au">Australia (.com.au)</option>
             <option value="jp">Japan (.jp)</option><option value="ca">Canada (.ca)</option>
             <option value="com.cn">China (.com.cn)</option>
-          </select><p class="hint">Choose the region of your Zoho mailbox.</p>
+          </select>
         </div>
-        <div class="field"><label for="client-id">OAuth client ID</label>
+        <div class="field"><label for="client-id">Client ID</label>
           <input id="client-id" name="client_id" required maxlength="512" spellcheck="false" autocapitalize="off" placeholder="Paste the client ID"></div>
-        <div class="field"><label for="client-secret">OAuth client secret <span id="secret-optional">(optional for Gmail desktop clients)</span></label>
+        <div class="field"><label for="client-secret">Client secret <span id="secret-optional">(optional for Desktop app clients)</span></label>
           <input id="client-secret" name="client_secret" type="password" maxlength="512" spellcheck="false" autocomplete="off" placeholder="Paste the client secret"></div>
-        <p class="hint">Never enter your mail password here. This form is served only on your computer.</p>
-        <button class="primary" id="connect-button" type="submit">Sign in with Gmail</button>
+        <div class="form-actions">
+          <button class="primary" id="connect-button" type="submit">Sign in with Gmail</button>
+          <p class="hint">Opens your browser. Never enter your mail password here.</p>
+        </div>
         <p id="form-error" class="form-error" role="alert"></p>
       </form>
       <div id="mailbox" class="mailbox" hidden>
@@ -185,33 +219,18 @@ dialog p { font-size: 14px; color: var(--muted); }
         <select id="mailboxes"></select>
         <button id="choose-button" class="primary" type="button">Connect this mailbox</button>
       </div>
-    </section>
+    </div>
+  </section>
 
-    <aside id="guide" class="guide" aria-labelledby="guide-heading">
-      <h2 id="guide-heading">Set up your OAuth client</h2>
-      <p class="supporting">Open each destination in your provider's console, then return here to sign in.</p>
-      <ol id="gmail-guide">
-        <li><div><strong>Create a Google Cloud project</strong><p>Keep Mail Tray separate from your other apps. Check the project selector on every linked page.</p><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">Open project creation ↗</a></div></li>
-        <li><div><strong>Enable Gmail API</strong><p>This must be enabled in the same project as your OAuth client.</p><a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener noreferrer">Open Gmail API page ↗</a></div></li>
-        <li><div><strong>Add yourself as a test user</strong><p>If your app is in Testing mode, add the exact Google account you'll sign in with.</p><a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Open OAuth Audience ↗</a></div></li>
-        <li><div><strong>Create a Desktop OAuth client</strong><p>Choose <b>Desktop app</b>, then copy its client ID and secret into the form.</p><a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Open OAuth Clients ↗</a></div></li>
-      </ol>
-      <ol id="zoho-guide" hidden>
-        <li><div><strong>Open Zoho API Console</strong><p>Sign in to the Zoho account whose mailbox you want to connect.</p><a href="https://api-console.zoho.com/" target="_blank" rel="noopener noreferrer">Open Zoho API Console ↗</a></div></li>
-        <li><div><strong>Create a Server-based Application</strong><p>Use this exact authorized redirect URI:</p><input class="redirect-input" id="redirect" value="http://127.0.0.1:8765/callback" readonly aria-label="Zoho redirect URI"><button id="copy-redirect" class="secondary" type="button">Copy redirect URI</button></div></li>
-        <li><div><strong>Copy client ID and secret</strong><p>Select the matching data center in the form. Mail Tray asks only for read-only scopes.</p></div></li>
-      </ol>
-    </aside>
-  </div>
+  <p class="footnote">This page runs only on your computer at 127.0.0.1. Client secrets and tokens are saved in your desktop keyring.</p>
 </main>
-<footer><span>Only this computer can access the setup page at 127.0.0.1.</span><button id="close" class="secondary" type="button">Close setup</button></footer>
 
 <dialog id="remove-dialog" aria-labelledby="remove-heading" aria-describedby="remove-description">
   <h2 id="remove-heading">Remove this account?</h2>
   <p id="remove-description"></p>
-  <p class="supporting">Mail Tray will forget its saved OAuth credentials and stop checking this inbox. Your messages at the provider are not deleted.</p>
+  <p>Mail Tray forgets its saved credentials and stops checking this inbox. Your mail stays untouched at the provider.</p>
   <p id="remove-error" class="dialog-error" role="alert"></p>
-  <div class="dialog-actions"><button id="cancel-remove" class="secondary" type="button">Cancel</button><button id="confirm-remove" class="danger" type="button">Remove account</button></div>
+  <div class="dialog-actions"><button id="cancel-remove" class="ghost" type="button">Cancel</button><button id="confirm-remove" class="danger" type="button">Remove account</button></div>
 </dialog>
 <script nonce="__NONCE__">
 const csrf = '__CSRF__';
@@ -220,11 +239,12 @@ let provider = 'gmail';
 let lastAccounts = '';
 let pendingRemoval = null;
 let refreshTimer;
+let firstRender = true;
 
 function chooseProvider(name) {
   provider = name;
   $('provider').value = name;
-  $('provider-heading').textContent = name === 'gmail' ? 'Connect Gmail' : 'Connect Zoho Mail';
+  $('guide-length').textContent = name === 'gmail' ? '4 steps' : '3 steps';
   $('gmail-guide').hidden = name !== 'gmail';
   $('zoho-guide').hidden = name !== 'zoho';
   $('region-field').hidden = name !== 'zoho';
@@ -245,7 +265,7 @@ $('copy-redirect').addEventListener('click', async () => {
     $('copy-redirect').textContent = 'Copied';
   } catch {
     $('redirect').select();
-    $('copy-redirect').textContent = 'Select and copy the URI';
+    $('copy-redirect').textContent = 'Press Ctrl+C';
   }
 });
 async function post(path, fields) {
@@ -287,7 +307,10 @@ function renderAccounts(accounts) {
   const fingerprint = JSON.stringify(accounts);
   if (fingerprint === lastAccounts) return;
   lastAccounts = fingerprint;
-  $('accounts-section').hidden = accounts.length === 0;
+  $('accounts-empty').hidden = accounts.length > 0;
+  $('account-count').textContent = accounts.length ? accounts.length + ' connected' : '';
+  if (firstRender && accounts.length) $('guide').open = false;
+  firstRender = false;
   $('accounts').replaceChildren();
   for (const account of accounts) {
     const row = document.createElement('li');
@@ -299,7 +322,7 @@ function renderAccounts(accounts) {
     const address = document.createElement('strong');
     address.textContent = account.email;
     const detail = document.createElement('small');
-    detail.textContent = (account.provider === 'gmail' ? 'Gmail' : 'Zoho Mail') + ' · Connected';
+    detail.textContent = account.provider === 'gmail' ? 'Gmail' : 'Zoho Mail';
     identity.append(address, detail);
     const remove = document.createElement('button');
     remove.type = 'button';
