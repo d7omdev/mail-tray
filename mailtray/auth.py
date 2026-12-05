@@ -13,11 +13,18 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import keyring
 import requests
 
+from .settings import load_settings
+
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+# Requested only when Gmail push is configured, so pulling events from your own subscription works.
+PUBSUB_SCOPE = "https://www.googleapis.com/auth/pubsub"
 ZOHO_SCOPES = "ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ"
 SERVICE = "mail-tray"
+# The fetch worker and the Gmail push thread can refresh the same account at once.
+_token_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
 
 
 def secret_get(account_id: str) -> dict:
@@ -38,6 +45,13 @@ def token_url(account: dict) -> str:
 
 
 def token_for(account: dict) -> str:
+    with _locks_guard:
+        lock = _token_locks.setdefault(account["id"], threading.Lock())
+    with lock:
+        return _token_for(account)
+
+
+def _token_for(account: dict) -> str:
     account_id = account["id"]
     data = secret_get(account_id)
     if data.get("expires_at", 0) > time.time() + 120:
@@ -92,7 +106,7 @@ def authorize(provider: str, client_id: str, client_secret: str = "", region: st
               "state": state, "access_type": "offline", "prompt": "consent",
               "code_challenge": challenge, "code_challenge_method": "S256"}
     if provider == "gmail":
-        params["scope"] = GOOGLE_SCOPE
+        params["scope"] = GOOGLE_SCOPE + (" " + PUBSUB_SCOPE if load_settings().push_topic else "")
         auth_url = GOOGLE_AUTH
     else:
         params["scope"] = ZOHO_SCOPES

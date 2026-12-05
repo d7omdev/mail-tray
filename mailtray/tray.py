@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from importlib.resources import files
 
@@ -12,7 +13,7 @@ gi.require_version("AyatanaAppIndicator3", "0.1")
 gi.require_version("Notify", "0.7")
 from gi.repository import AyatanaAppIndicator3, Gio, GLib, Gtk, Notify
 
-from . import storage
+from . import push, storage
 from .core import Message, SeenState, reconcile
 from .providers import fetch, inbox_url
 from .settings import load_settings, settings_path
@@ -25,6 +26,7 @@ class MailTray:
         self.state = storage.load(storage.state_dir() / "seen.json", {})
         self.executor = ThreadPoolExecutor(max_workers=2)
         self.pending: dict[str, Future] = {}
+        self.recheck: set[str] = set()
         self.unread: dict[str, int] = {}
         self.errors: dict[str, str] = {}
         self.recent: list[tuple[str, Message]] = []
@@ -41,6 +43,11 @@ class MailTray:
         self.poll_source = GLib.timeout_add_seconds(self.settings.poll_interval_seconds, self.poll)
         self.results_source = GLib.timeout_add(250, self.collect)
         self.accounts_source = GLib.timeout_add_seconds(2, self.sync_accounts)
+        self.push_stop = threading.Event()
+        if self.settings.push_topic:
+            threading.Thread(target=push.run, daemon=True, args=(
+                storage.accounts, self.settings.push_topic, self.settings.push_subscription,
+                self.wake, self.push_stop)).start()
         self.poll()
         if not self.accounts and self.settings.open_setup_on_first_run:
             GLib.idle_add(self.open_setup)
@@ -77,6 +84,16 @@ class MailTray:
                 self.poll()
         return True
 
+    def wake(self) -> None:
+        """Called from the push thread; GLib.idle_add is the thread-safe way onto the GTK loop."""
+        GLib.idle_add(self._wake)
+
+    def _wake(self) -> bool:
+        # A fetch already running may have read the mailbox before this event; re-check after it.
+        self.recheck.update(self.pending)
+        self.poll()
+        return False
+
     def poll(self) -> bool:
         self.sync_accounts()
         for account in self.accounts:
@@ -110,6 +127,9 @@ class MailTray:
                 # Do not leak OAuth tokens or response bodies into desktop UI.
                 self.errors[aid] = "Check connection or reauthorize"
             self.refresh_menu()
+            if aid in self.recheck:
+                self.recheck.discard(aid)
+                self.pending[aid] = self.executor.submit(fetch, account)
         return True
 
     def notify(self, account: dict, message: Message) -> None:
@@ -194,6 +214,7 @@ class MailTray:
         MailTray.open_url(Gio.File.new_for_path(str(settings_path())).get_uri())
 
     def quit(self) -> None:
+        self.push_stop.set()
         GLib.source_remove(self.poll_source)
         GLib.source_remove(self.results_source)
         GLib.source_remove(self.accounts_source)

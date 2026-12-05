@@ -77,7 +77,7 @@ def test_preview_setting_hides_sender_and_subject():
 
 
 @pytest.mark.parametrize('bad', [
-    '[General]\npoll_interval_seconds = 0\n',
+    '[General]\npoll_interval_seconds = 1\n',
     '[General]\npoll_interval_seconds = not-a-number\n',
     '[Notifications]\nenabled = maybe\n',
     '[Tray]\nrecent_items = 101\n',
@@ -91,3 +91,28 @@ def test_bad_settings_fail_without_overwriting(tmp_path, monkeypatch, bad):
     with pytest.raises(ValueError, match='settings.ini'):
         load_settings()
     assert path.read_text() == bad
+
+
+@pytest.mark.parametrize('section', [
+    '[Gmail push]\ntopic = projects/p/topics/t\nsubscription =\n',
+    '[Gmail push]\ntopic = projects/p/topics/t\nsubscription = projects/p/subscriptions/s?x=1\n',
+    '[Gmail push]\ntopic = https://evil/t\nsubscription = projects/p/subscriptions/s\n',
+])
+def test_bad_gmail_push_settings_are_rejected(tmp_path, monkeypatch, section):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    path = storage.config_dir() / 'settings.ini'
+    path.parent.mkdir()
+    path.write_text(section)
+    with pytest.raises(ValueError):
+        load_settings()
+
+
+def test_gmail_push_settings_load(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    path = storage.config_dir() / 'settings.ini'
+    path.parent.mkdir()
+    path.write_text('[Gmail push]\ntopic = projects/my-proj/topics/mail\n'
+                    'subscription = projects/my-proj/subscriptions/mail-sub\n')
+    settings = load_settings()
+    assert settings.push_topic == 'projects/my-proj/topics/mail'
+    assert settings.push_subscription == 'projects/my-proj/subscriptions/mail-sub'

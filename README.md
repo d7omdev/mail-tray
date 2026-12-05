@@ -46,7 +46,7 @@ To start automatically after login, add `mail-tray` in your desktop's autostart 
 ## Files and settings
 
 - **Accounts:** `~/.config/mail-tray/accounts.json` (or `$XDG_CONFIG_HOME/mail-tray/accounts.json`) — provider, email and (for Zoho) mailbox ID; no OAuth tokens or passwords.
-- **Preferences:** `~/.config/mail-tray/settings.ini` (or `$XDG_CONFIG_HOME/mail-tray/settings.ini`) — created by the installer or `mail-tray config`, with editable settings: `poll_interval_seconds` (15–3600), `open_setup_on_first_run`, `enabled` and `show_preview` under `[Notifications]`, and `recent_items` under `[Tray]` (1–30). Restart Mail Tray after editing. `mail-tray config` prints the exact location; **Open settings file…** is in the tray menu.
+- **Preferences:** `~/.config/mail-tray/settings.ini` (or `$XDG_CONFIG_HOME/mail-tray/settings.ini`) — created by the installer or `mail-tray config`, with editable settings: `poll_interval_seconds` (2–3600; Zoho has unpublished rate limits, so 3 or more is safer), `open_setup_on_first_run`, `enabled` and `show_preview` under `[Notifications]`, and `recent_items` under `[Tray]` (1–30). Restart Mail Tray after editing. `mail-tray config` prints the exact location; **Open settings file…** is in the tray menu.
 - **OAuth credentials:** your desktop's Secret Service keyring under `mail-tray` (not in the config file).
 - **Notification deduplication:** `~/.local/state/mail-tray/seen.json` (or `$XDG_STATE_HOME/mail-tray/seen.json`) — recent message IDs only.
 
@@ -62,6 +62,36 @@ show_preview = false
 ```
 
 Unspecified settings keep their defaults; invalid values cause a clear startup error rather than overwriting your file. The app does not delete your accounts or tokens when you reinstall. The app icon is its own Mail Tray artwork; Gmail/Zoho logos appear only on provider notifications.
+
+## Instant Gmail notifications (optional)
+
+By default Mail Tray checks on a timer. With Gmail push, Gmail tells your own Google Cloud Pub/Sub topic about new Inbox mail and Mail Tray pulls from it, so notifications arrive within a few seconds. Mail access stays read-only. Zoho keeps using the timer.
+
+Do this in the **same Google Cloud project** as your OAuth client:
+
+1. Enable the [Cloud Pub/Sub API](https://console.cloud.google.com/apis/library/pubsub.googleapis.com).
+2. Create a topic and a pull subscription, and allow Gmail to publish to the topic. With the `gcloud` CLI:
+
+   ```sh
+   gcloud pubsub topics create mail-tray
+   gcloud pubsub topics add-iam-policy-binding mail-tray \
+     --member=serviceAccount:gmail-api-push@system.gserviceaccount.com --role=roles/pubsub.publisher
+   gcloud pubsub subscriptions create mail-tray --topic=mail-tray --message-retention-duration=10m
+   ```
+
+   In the [Pub/Sub console](https://console.cloud.google.com/cloudpubsub/topic/list) instead: create topic `mail-tray`; on its **Permissions** tab add principal `gmail-api-push@system.gserviceaccount.com` with role **Pub/Sub Publisher**; create a subscription with delivery type **Pull**.
+3. Add both names to `settings.ini`, replacing `PROJECT` with your project ID:
+
+   ```ini
+   [Gmail push]
+   topic = projects/PROJECT/topics/mail-tray
+   subscription = projects/PROJECT/subscriptions/mail-tray
+   ```
+
+4. Open setup and add each Gmail account again with the same client ID. Do this after step 3: Mail Tray only asks for the extra Pub/Sub permission once push is configured; your existing account is replaced, not duplicated.
+5. Restart Mail Tray.
+
+If push stops working (for example, the account wasn't re-added), Mail Tray prints the reason to the terminal and keeps checking on the timer, so you never miss mail. Gmail watches expire after 7 days; Mail Tray renews them daily while running.
 
 ## Testing
 

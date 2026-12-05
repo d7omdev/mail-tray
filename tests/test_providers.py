@@ -63,3 +63,65 @@ def test_failed_zoho_status_is_not_silently_accepted():
             pass
         else:
             assert False, 'Expected API error'
+
+
+def test_gmail_only_fetches_metadata_for_new_messages():
+    listed = [{'id': 'a'}]
+    detail_calls = []
+
+    def fake_get(url, token, provider, **params):
+        if url.endswith('/messages'):
+            return {'messages': listed}
+        if url.endswith('/labels/INBOX'):
+            return {'messagesUnread': 1}
+        detail_calls.append(url.rsplit('/', 1)[1])
+        return {'threadId': 't', 'labelIds': [], 'payload': {'headers': []}}
+
+    account = {'email': 'cache@gmail.com'}
+    with patch.object(providers, 'get', side_effect=fake_get):
+        providers.gmail_mail(account, 'token')
+        listed.insert(0, {'id': 'b'})
+        messages, _ = providers.gmail_mail(account, 'token')
+    assert detail_calls == ['a', 'b']
+    assert [m.id for m in messages] == ['b', 'a']
+
+
+def test_zoho_looks_up_inbox_folder_once():
+    calls = []
+
+    def fake_get(url, token, provider, **params):
+        calls.append(url.rsplit('/', 1)[1])
+        if url.endswith('/folders'):
+            return {'data': [{'folderType': 'Inbox', 'path': '/Inbox', 'folderId': '7'}]}
+        return {'data': []}
+
+    account = {'region': 'com', 'account_id': 'once'}
+    with patch.object(providers, 'get', side_effect=fake_get):
+        providers.zoho_mail(account, 'token')
+        providers.zoho_mail(account, 'token')
+    assert calls.count('folders') == 1
+
+
+def test_zoho_refetches_unread_count_only_when_inbox_changes():
+    rows = [{'messageId': '1', 'status': '1'}]
+    unread_calls = []
+
+    def fake_get(url, token, provider, **params):
+        if url.endswith('/folders'):
+            return {'data': [{'folderType': 'Inbox', 'path': '/Inbox', 'folderId': '7'}]}
+        if params.get('status') == 'unread':
+            unread_calls.append(1)
+            return {'data': [r for r in rows if r['status'] == '0']}
+        return {'data': list(rows)}
+
+    account = {'region': 'com', 'account_id': 'unread-cache'}
+    with patch.object(providers, 'get', side_effect=fake_get):
+        assert providers.zoho_mail(account, 't')[1] == 0
+        assert providers.zoho_mail(account, 't')[1] == 0  # Unchanged: cached count.
+        rows.insert(0, {'messageId': '2', 'status': '0'})
+        assert providers.zoho_mail(account, 't')[1] == 1  # New mail: refetched.
+        rows[0]['status'] = '1'
+        assert providers.zoho_mail(account, 't')[1] == 0  # Read elsewhere: refetched.
+        with patch.object(providers, 'ZOHO_UNREAD_MAX_AGE', 0):
+            providers.zoho_mail(account, 't')  # Stale: refetched.
+    assert len(unread_calls) == 4
