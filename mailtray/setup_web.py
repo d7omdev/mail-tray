@@ -1,16 +1,74 @@
 """Single-user loopback setup wizard. Never serves credentials or tokens back to a browser."""
 
+import configparser
 import errno
 import json
+import re
 import secrets
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import parse_qs, urlsplit
 
 from . import storage
+from .auth import PUBSUB_SCOPE, secret_get
+from .settings import load_settings, save_push
 from .setup_service import REGIONS, connect_account, remove_account
+
+_signed_in_cache: dict[str, tuple[float, bool | None]] = {}
+
+
+def signed_in(account_id: str) -> bool | None:
+    """Whether the keyring holds this account's sign-in (None: keyring unavailable).
+
+    Cached because the page polls often and each lookup is a D-Bus call. Never returns the secret.
+    """
+    cached = _signed_in_cache.get(account_id)
+    if cached and time.monotonic() - cached[0] < 10:
+        return cached[1]
+    try:
+        secret_get(account_id)
+        result: bool | None = True
+    except RuntimeError:  # secret_get's "no saved credentials".
+        result = False
+    except Exception:
+        result = None
+    _signed_in_cache[account_id] = (time.monotonic(), result)
+    return result
+
+
+def push_missing_scope(account_id: str) -> bool:
+    try:
+        if not load_settings().push_topic:
+            return False
+        return PUBSUB_SCOPE not in secret_get(account_id).get("scope", "").split()
+    except Exception:
+        return False
+
+
+# The tray rewrites health.json at least every 60s while running; older means it isn't.
+HEALTH_STALE_SECONDS = 150
+
+
+def tray_health() -> dict | None:
+    """The tray's latest check results, or None if the tray isn't running."""
+    try:
+        data = storage.load(storage.state_dir() / "health.json", {})
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data.get("updated"), (int, float)) or time.time() - data["updated"] > HEALTH_STALE_SECONDS:
+        return None
+    return data
+
+
+def push_status() -> dict:
+    try:
+        topic = load_settings().push_topic
+    except ValueError:
+        return {"enabled": False, "project": "", "error": "settings.ini has an error; fix it to change this"}
+    return {"enabled": bool(topic), "project": topic.split("/")[1] if topic else "", "error": ""}
 
 
 class SetupState:
@@ -26,12 +84,20 @@ class SetupState:
         self.selected: int | None = None
 
     def snapshot(self) -> dict:
+        # Keyring and file reads stay outside the lock so they never block sign-in actions.
+        health = tray_health()
+        accounts = [{"id": a["id"], "provider": a["provider"], "email": a["email"],
+                     "signed_in": signed_in(a["id"]),
+                     "health": (health or {}).get("accounts", {}).get(a["id"])}
+                    for a in storage.accounts()]
+        push = push_status()
+        push["working"] = None if health is None else health.get("push")
+        tray_running = health is not None
         with self.lock:
             return {
                 "stage": self.stage, "message": self.message, "provider": self.provider,
                 "mailboxes": [a["primaryEmailAddress"] for a in self.mailboxes],
-                "accounts": [{"id": a["id"], "provider": a["provider"], "email": a["email"]}
-                             for a in storage.accounts()],
+                "accounts": accounts, "push": push, "tray_running": tray_running,
             }
 
     def start(self, provider: str, client_id: str, client_secret: str, region: str) -> bool:
@@ -74,6 +140,7 @@ class SetupState:
             if self.stage in ("authorizing", "choosing"):
                 raise RuntimeError("Finish the current sign-in before removing an account.")
             result = remove_account(identifier)
+            _signed_in_cache.clear()
             self.stage = "removed"
             self.message = (f"{result['email']} was removed from Mail Tray."
                             if result["state_cleared"] else
@@ -84,10 +151,15 @@ class SetupState:
     def _connect(self, provider: str, client_id: str, client_secret: str, region: str) -> None:
         try:
             account = connect_account(provider, client_id, client_secret, region, self._select_mailbox)
+            _signed_in_cache.clear()
             with self.lock:
                 self.stage = "connected"
                 self.message = (f"{account['email']} is connected. If Mail Tray is running, it will "
                                 "check this inbox within a minute; otherwise open Mail Tray from your app launcher.")
+                if account.get("provider") == "gmail" and push_missing_scope(account.get("id", "")):
+                    self.stage = "error"
+                    self.message += (" Instant notifications won't work yet: Pub/Sub access wasn't granted. "
+                                     "Add this account again and tick the Pub/Sub permission on Google's consent screen.")
         except (ValueError, RuntimeError, TimeoutError, OSError) as exc:
             # Only curated local validation and setup errors are shown, never raw HTTP/token payloads.
             message = ("Zoho callback port 8765 is already in use. Close the other app and retry."
@@ -196,6 +268,22 @@ def make_server() -> ThreadingHTTPServer:
                     self._send(500, b"Could not remove account. Check keyring and file permissions.", "text/plain")
                 else:
                     self._send(200, b"Account removed", "text/plain")
+            elif path == "/push":
+                project = fields.get("project", [""])[0].strip()
+                # Google Cloud project IDs: 6–30 chars, lowercase letters, digits, hyphens.
+                if project and not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project):
+                    self._send(400, b"Enter a project ID like my-project-123, not the project name", "text/plain")
+                    return
+                try:
+                    if project:
+                        save_push(f"projects/{project}/topics/mail-tray",
+                                  f"projects/{project}/subscriptions/mail-tray")
+                    else:
+                        save_push("", "")
+                except (ValueError, OSError, configparser.Error):
+                    self._send(409, b"Could not save. Fix any errors in settings.ini first.", "text/plain")
+                else:
+                    self._send(200, b"Saved", "text/plain")
             elif path == "/close":
                 if state.snapshot()["stage"] in ("authorizing", "choosing"):
                     self._send(409, b"Finish the current sign-in before closing setup", "text/plain")

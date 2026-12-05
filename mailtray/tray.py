@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from importlib.resources import files
 
@@ -11,6 +12,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("AyatanaAppIndicator3", "0.1")
 gi.require_version("Notify", "0.7")
+import requests
 from gi.repository import AyatanaAppIndicator3, Gio, GLib, Gtk, Notify
 
 from . import push, storage
@@ -27,6 +29,9 @@ class MailTray:
         self.executor = ThreadPoolExecutor(max_workers=2)
         self.pending: dict[str, Future] = {}
         self.recheck: set[str] = set()
+        self.health: dict[str, dict] = {}
+        self.push_health: str | None = None
+        self.health_written: tuple = (None, 0.0)
         self.unread: dict[str, int] = {}
         self.errors: dict[str, str] = {}
         self.recent: list[tuple[str, Message]] = []
@@ -44,10 +49,8 @@ class MailTray:
         self.results_source = GLib.timeout_add(250, self.collect)
         self.accounts_source = GLib.timeout_add_seconds(2, self.sync_accounts)
         self.push_stop = threading.Event()
-        if self.settings.push_topic:
-            threading.Thread(target=push.run, daemon=True, args=(
-                storage.accounts, self.settings.push_topic, self.settings.push_subscription,
-                self.wake, self.push_stop)).start()
+        self.push_config = ("", "")
+        self.sync_push()
         self.poll()
         if not self.accounts and self.settings.open_setup_on_first_run:
             GLib.idle_add(self.open_setup)
@@ -59,7 +62,55 @@ class MailTray:
                          stderr=subprocess.DEVNULL, start_new_session=True)
         return False
 
+    def sync_push(self) -> None:
+        """Start, stop or retarget Gmail push when setup saves new settings; no restart needed."""
+        try:
+            settings = load_settings()
+        except ValueError:
+            return  # Keep the running config; the user is mid-edit or made a typo.
+        config = (settings.push_topic, settings.push_subscription)
+        if config == self.push_config:
+            return
+        self.push_stop.set()
+        self.push_stop = threading.Event()
+        self.push_config = config
+        self.push_health = "Starting…" if settings.push_topic else None
+        if settings.push_topic:
+            threading.Thread(target=push.run, daemon=True, args=(
+                storage.accounts, *config, self.wake, self.push_stop, self.report_push)).start()
+
+    def report_push(self, reason: str) -> None:
+        """Called from the push thread; state is only touched on the GTK loop."""
+        GLib.idle_add(lambda: setattr(self, "push_health", reason) and False)
+
+    @staticmethod
+    def failure_reason(exc: Exception) -> str:
+        # Curated text only: never show raw HTTP bodies, which can contain tokens.
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if isinstance(exc, RuntimeError) and "No saved OAuth credentials" in str(exc):
+            return "Sign-in missing. Add this account again in setup."
+        if status in (400, 401):
+            return "Sign-in expired or was revoked. Add this account again in setup."
+        if status == 403:
+            return "Access refused. Check the mail API is enabled for your OAuth project."
+        if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+            return "Can't reach the mail server. Check your connection."
+        return "Couldn't check mail. Retrying."
+
+    def save_health(self) -> None:
+        """Share check results with the setup page; rewrite on change, plus a heartbeat."""
+        snapshot = (repr(self.health), self.push_health)
+        if snapshot == self.health_written[0] and time.time() - self.health_written[1] < 60:
+            return
+        try:
+            storage.save(storage.state_dir() / "health.json", {
+                "updated": time.time(), "accounts": self.health, "push": self.push_health})
+            self.health_written = (snapshot, time.time())
+        except OSError:
+            print("Mail Tray: Could not write health status for setup", file=sys.stderr)
+
     def sync_accounts(self) -> bool:
+        self.sync_push()
         current = storage.accounts()
         previous_ids = {account["id"] for account in self.accounts}
         current_ids = {account["id"] for account in current}
@@ -70,6 +121,7 @@ class MailTray:
                     future.cancel()
                 self.unread.pop(identifier, None)
                 self.errors.pop(identifier, None)
+                self.health.pop(identifier, None)
                 self.state.pop(identifier, None)
             if previous_ids - current_ids:
                 try:
@@ -116,6 +168,7 @@ class MailTray:
                 storage.save(storage.state_dir() / "seen.json", self.state)
                 self.unread[aid] = unread
                 self.errors.pop(aid, None)
+                self.health[aid] = {"ok": True, "message": ""}
                 for message in fresh:
                     self.recent.insert(0, (aid, message))
                     try:
@@ -123,25 +176,27 @@ class MailTray:
                     except GLib.Error:
                         print("Mail Tray: Could not deliver desktop notification; use the tray menu", file=sys.stderr)
                 self.recent = self.recent[:self.settings.recent_items]
-            except Exception:
-                # Do not leak OAuth tokens or response bodies into desktop UI.
-                self.errors[aid] = "Check connection or reauthorize"
+            except Exception as exc:
+                self.errors[aid] = self.failure_reason(exc)
+                self.health[aid] = {"ok": False, "message": self.errors[aid]}
             self.refresh_menu()
             if aid in self.recheck:
                 self.recheck.discard(aid)
                 self.pending[aid] = self.executor.submit(fetch, account)
+        self.save_health()
         return True
 
     def notify(self, account: dict, message: Message) -> None:
         if not self.settings.notifications_enabled:
             return
         provider = account["provider"]
-        icon = str(files("mailtray").joinpath("icons", f"{provider}.png"))
+        # Padded tile version: bare logos look cropped on dark notification backgrounds.
+        icon = str(files("mailtray").joinpath("icons", f"notify-{provider}.png"))
         body = f"{message.sender}\n{message.subject}" if self.settings.show_preview else "New message"
         notification = Notify.Notification.new(f"New mail · {account['email']}", body, icon)
-        # Many daemons invoke "default" when the notification body is clicked.
+        # "default" is the click-the-notification action; some daemons also draw it as a
+        # button, so a second explicit button would show up twice.
         notification.add_action("default", "Open mail", self.open_notification, message.url)
-        notification.add_action("open", "Open mail", self.open_notification, message.url)
         notification.connect("closed", self.notification_closed)
         self.notifications.append(notification)  # Keep callbacks alive until dismissal.
         notification.show()

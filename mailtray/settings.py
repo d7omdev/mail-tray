@@ -3,6 +3,8 @@
 import configparser
 import os
 import re
+import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,12 +62,7 @@ def load_settings() -> Settings:
             raise ValueError("poll_interval_seconds must be 2–3600 and recent_items must be 1–30")
         topic = config.get("Gmail push", "topic", fallback="").strip()
         subscription = config.get("Gmail push", "subscription", fallback="").strip()
-        if topic and not re.fullmatch(r"projects/[a-z0-9-]+/topics/[A-Za-z0-9._~%+-]+", topic):
-            raise ValueError("Gmail push topic must look like projects/PROJECT/topics/NAME")
-        if subscription and not re.fullmatch(r"projects/[a-z0-9-]+/subscriptions/[A-Za-z0-9._~%+-]+", subscription):
-            raise ValueError("Gmail push subscription must look like projects/PROJECT/subscriptions/NAME")
-        if bool(topic) != bool(subscription):
-            raise ValueError("Gmail push needs both topic and subscription, or neither")
+        validate_push(topic, subscription)
         return Settings(
             poll_interval_seconds=poll,
             open_setup_on_first_run=config.getboolean("General", "open_setup_on_first_run",
@@ -80,3 +77,53 @@ def load_settings() -> Settings:
         )
     except (ValueError, configparser.Error) as exc:
         raise ValueError(f"Invalid Mail Tray settings in {path}: {exc}") from exc
+
+
+def validate_push(topic: str, subscription: str) -> None:
+    if topic and not re.fullmatch(r"projects/[a-z0-9-]+/topics/[A-Za-z0-9._~%+-]+", topic):
+        raise ValueError("Gmail push topic must look like projects/PROJECT/topics/NAME")
+    if subscription and not re.fullmatch(r"projects/[a-z0-9-]+/subscriptions/[A-Za-z0-9._~%+-]+", subscription):
+        raise ValueError("Gmail push subscription must look like projects/PROJECT/subscriptions/NAME")
+    if bool(topic) != bool(subscription):
+        raise ValueError("Gmail push needs both topic and subscription, or neither")
+
+
+_save_lock = threading.Lock()
+
+
+def save_push(topic: str, subscription: str) -> None:
+    """Set [Gmail push] in place so the user's other settings and comments survive."""
+    validate_push(topic, subscription)
+    with _save_lock:  # The setup server handles requests in parallel.
+        load_settings()  # Creates the file if needed and refuses to touch an invalid one.
+        path = settings_path().resolve()  # Keep a dotfile-manager symlink intact.
+        values = {"topic": topic, "subscription": subscription}
+        lines, in_section, found = [], False, False
+        # Match the way configparser reads: case-insensitive keys, trailing text after headers.
+        for line in path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            header = re.match(r"\[([^\]]+)\]", stripped)
+            if header:
+                if in_section:
+                    lines.extend(f"{key} = {value}" for key, value in values.items())
+                    values = {}
+                in_section = header.group(1) == "Gmail push"
+                found = found or in_section
+            elif in_section and re.match(r"(topic|subscription)\s*[=:]", stripped, re.IGNORECASE):
+                continue  # Rewritten at the end of the section.
+            lines.append(line)
+        if not found:
+            lines += ["", "[Gmail push]"]
+        lines.extend(f"{key} = {value}" for key, value in values.items())
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".settings-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                file.write("\n".join(lines) + "\n")
+            check = configparser.ConfigParser(interpolation=None)
+            check.read(tmp, encoding="utf-8")  # Never replace a good file with an unreadable one.
+            if check.get("Gmail push", "topic", fallback="").strip() != topic:
+                raise ValueError("Could not update settings.ini safely; edit it by hand")
+            os.replace(tmp, path)
+        except BaseException:
+            os.unlink(tmp)
+            raise

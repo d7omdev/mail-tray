@@ -135,4 +135,6 @@ def authorize(provider: str, client_id: str, client_secret: str = "", region: st
         raise RuntimeError(f"No refresh token returned ({data.get('error', 'check consent settings')})")
     return {"client_id": client_id, "client_secret": client_secret,
             "access_token": data["access_token"], "refresh_token": data["refresh_token"],
-            "expires_at": time.time() + int(data.get("expires_in", 3600))}
+            "expires_at": time.time() + int(data.get("expires_in", 3600)),
+            # Google lets users untick individual permissions, so record what was actually granted.
+            "scope": data.get("scope", "")}

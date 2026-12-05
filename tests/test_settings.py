@@ -116,3 +116,35 @@ def test_gmail_push_settings_load(tmp_path, monkeypatch):
     settings = load_settings()
     assert settings.push_topic == 'projects/my-proj/topics/mail'
     assert settings.push_subscription == 'projects/my-proj/subscriptions/mail-sub'
+
+
+def test_save_push_keeps_other_settings_and_comments(tmp_path, monkeypatch):
+    from mailtray.settings import save_push
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    path = storage.config_dir() / 'settings.ini'
+    path.parent.mkdir()
+    path.write_text('# mine\n[General]\npoll_interval_seconds = 7\n')
+    save_push('projects/p1/topics/t', 'projects/p1/subscriptions/s')
+    assert '# mine' in path.read_text()
+    settings = load_settings()
+    assert (settings.poll_interval_seconds, settings.push_topic) == (7, 'projects/p1/topics/t')
+    save_push('projects/p2/topics/t', 'projects/p2/subscriptions/s')
+    assert path.read_text().count('topic =') == 1
+    with pytest.raises(ValueError):
+        save_push('projects/p1/topics/t', '')
+
+
+def test_save_push_matches_keys_like_configparser_and_keeps_symlinks(tmp_path, monkeypatch):
+    from mailtray.settings import save_push
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    real = tmp_path / 'dotfiles' / 'settings.ini'
+    real.parent.mkdir()
+    real.write_text('[Gmail push] ; mine\nTopic = projects/a/topics/t\nSubscription: projects/a/subscriptions/s\n')
+    (tmp_path / 'mail-tray').mkdir()
+    link = storage.config_dir() / 'settings.ini'
+    link.symlink_to(real)
+    save_push('projects/b/topics/t', 'projects/b/subscriptions/s')
+    assert link.is_symlink()
+    assert load_settings().push_topic == 'projects/b/topics/t'
+    assert [line.split()[0].lower() for line in real.read_text().splitlines()[1:]] == ['topic', 'subscription']
+    assert not list(real.parent.glob('.settings-*'))  # No temp file left behind.

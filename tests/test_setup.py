@@ -13,6 +13,8 @@ from mailtray.setup_web import make_server
 @pytest.fixture
 def wizard(tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))  # Never the real tray status.
+    monkeypatch.setattr(auth.keyring, 'get_password', lambda service, key: None)  # Never the real keyring.
     server = make_server()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -77,7 +79,7 @@ def test_browser_setup_succeeds_without_exposing_credentials(wizard):
                 break
             time.sleep(.01)
         assert status['stage'] == 'connected'
-        assert status['accounts'] == [{'id': 'gmail:google:me@example.com', 'provider': 'gmail', 'email': 'me@example.com'}]
+        assert status['accounts'] == [{'id': 'gmail:google:me@example.com', 'provider': 'gmail', 'email': 'me@example.com', 'signed_in': False, 'health': None}]
         assert 'within a minute' in status['message']
         assert secret not in response.text + str(status) + requests.get(base, timeout=5).text
     assert post(base, server, '/close', {}).status_code == 200
@@ -161,7 +163,7 @@ def test_guided_setup_oauth_callback_to_final_account_status(wizard):
                 break
             time.sleep(.01)
         assert status['stage'] == 'connected'
-        assert status['accounts'] == [{'id': 'gmail:google:user@example.com', 'email': 'user@example.com', 'provider': 'gmail'}]
+        assert status['accounts'] == [{'id': 'gmail:google:user@example.com', 'email': 'user@example.com', 'provider': 'gmail', 'signed_in': False, 'health': None}]
         assert callback_page and 'Return to Mail Tray setup' in callback_page[0]
         assert 'private-access' not in str(status)
         secret_set.assert_called_once()
@@ -277,3 +279,64 @@ def test_terminal_and_browser_share_validation_and_storage(tmp_path, monkeypatch
     assert 'private-token' not in (tmp_path / 'mail-tray' / 'accounts.json').read_text()
     with pytest.raises(ValueError):
         setup_service.connect_account('zoho', 'id', '', 'com')
+
+
+def test_push_can_be_turned_on_and_off_from_setup(wizard):
+    server, base = wizard
+    assert requests.get(base + '/status', timeout=5).json()['push'] == {'enabled': False, 'project': '', 'error': '', 'working': None}
+    assert post(base, server, '/push', {'project': 'My Project'}).status_code == 400
+    assert post(base, server, '/push', {'project': 'p/../x'}).status_code == 400
+    assert requests.post(base + '/push', data={'project': 'my-proj-1'}, timeout=5).status_code == 403  # No CSRF.
+    assert post(base, server, '/push', {'project': 'my-proj-1'}).status_code == 200
+    assert requests.get(base + '/status', timeout=5).json()['push']['project'] == 'my-proj-1'
+    from mailtray.settings import load_settings
+    assert load_settings().push_subscription == 'projects/my-proj-1/subscriptions/mail-tray'
+    assert post(base, server, '/push', {'project': ''}).status_code == 200
+    assert requests.get(base + '/status', timeout=5).json()['push']['enabled'] is False
+
+
+def test_status_flags_accounts_whose_sign_in_is_missing(wizard):
+    server, base = wizard
+    storage.save(storage.config_dir() / 'accounts.json', {'accounts': [
+        {'id': 'gmail:google:a@x.com', 'provider': 'gmail', 'email': 'a@x.com'},
+        {'id': 'gmail:google:b@x.com', 'provider': 'gmail', 'email': 'b@x.com'}]})
+    stored = {'gmail:google:a@x.com': '{"access_token": "private-access"}'}
+    with patch.object(auth.keyring, 'get_password', side_effect=lambda service, key: stored.get(key)):
+        status = requests.get(base + '/status', timeout=5).json()
+    assert [a['signed_in'] for a in status['accounts']] == [True, False]
+    assert 'private-access' not in str(status)
+
+
+def test_gmail_sign_in_without_pubsub_warns_when_push_is_on(wizard):
+    from mailtray.settings import save_push
+    server, base = wizard
+    save_push('projects/p1/topics/mail-tray', 'projects/p1/subscriptions/mail-tray')
+    account = {'id': 'gmail:google:me@example.com', 'provider': 'gmail', 'email': 'me@example.com'}
+    for granted, warned in (('https://www.googleapis.com/auth/gmail.readonly', True),
+                            ('https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/pubsub', False)):
+        with patch('mailtray.setup_web.connect_account', return_value=account), \
+             patch('mailtray.setup_web.secret_get', return_value={'scope': granted}):
+            server.state._connect('gmail', 'id', '', 'com')
+        status = server.state.snapshot()
+        assert ('Pub/Sub access wasn' in status['message']) is warned
+        assert status['stage'] == ('error' if warned else 'connected')
+
+
+def test_status_reports_tray_health_and_detects_stopped_tray(wizard, monkeypatch):
+    import time as clock
+    server, base = wizard
+    account = {'id': 'gmail:google:a@x.com', 'provider': 'gmail', 'email': 'a@x.com'}
+    storage.save(storage.config_dir() / 'accounts.json', {'accounts': [account]})
+    health_file = storage.state_dir() / 'health.json'
+    status = requests.get(base + '/status', timeout=5).json()
+    assert status['tray_running'] is False and status['accounts'][0]['health'] is None
+    storage.save(health_file, {'updated': clock.time(), 'push': '',
+                               'accounts': {account['id']: {'ok': False, 'message': 'Sign-in missing.'}}})
+    status = requests.get(base + '/status', timeout=5).json()
+    assert status['tray_running'] is True
+    assert status['accounts'][0]['health'] == {'ok': False, 'message': 'Sign-in missing.'}
+    assert status['push']['working'] == ''
+    storage.save(health_file, {'updated': clock.time() - 600, 'accounts': {}, 'push': None})
+    assert requests.get(base + '/status', timeout=5).json()['tray_running'] is False  # Stale: tray stopped.
+    health_file.write_text('{broken')
+    assert requests.get(base + '/status', timeout=5).json()['tray_running'] is False

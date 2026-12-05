@@ -39,12 +39,8 @@ def test_tray_baselines_then_notifies_only_new_mail(tmp_path, monkeypatch):
             tray.pending[account['id']] = second
             tray.collect()
             create.assert_called_once()
-            assert notification.add_action.call_count == 2
-            notification.add_action.assert_any_call(
+            notification.add_action.assert_called_once_with(
                 'default', 'Open mail', tray.open_notification, 'https://example.com/2'
-            )
-            notification.add_action.assert_any_call(
-                'open', 'Open mail', tray.open_notification, 'https://example.com/2'
             )
             notification.show.assert_called_once()
             assert notification in tray.notifications
@@ -152,5 +148,19 @@ def test_notification_uses_provider_logo(provider):
     with patch('mailtray.tray.Notify.Notification.new') as create:
         tray.notify(account, message)
     icon = create.call_args.args[2]
-    assert icon == str(files('mailtray').joinpath('icons', f'{provider}.png'))
-    assert files('mailtray').joinpath('icons', f'{provider}.png').is_file()
+    assert icon == str(files('mailtray').joinpath('icons', f'notify-{provider}.png'))
+    assert files('mailtray').joinpath('icons', f'notify-{provider}.png').is_file()
+
+
+def test_failure_reasons_are_specific_and_never_raw():
+    import requests
+    from unittest.mock import MagicMock
+    from mailtray.tray import MailTray
+    def http(status):
+        return requests.HTTPError('https://x/?access_token=secret', response=MagicMock(status_code=status))
+    reason = MailTray.failure_reason
+    assert 'Sign-in missing' in reason(RuntimeError('No saved OAuth credentials for x; run setup again'))
+    assert 'expired' in reason(http(400)) and 'expired' in reason(http(401))
+    assert 'refused' in reason(http(403))
+    assert 'connection' in reason(requests.ConnectionError('boom'))
+    assert all('secret' not in reason(e) for e in (http(500), ValueError('secret')))

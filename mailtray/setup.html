@@ -61,6 +61,14 @@ a { color: var(--blue); text-underline-offset: 3px; }
 .account-identity strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .account-identity small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .account-identity small::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.account-identity small.signed-out { color: var(--red); }
+.account-identity small.signed-out::before { background: var(--red); }
+.account-identity small.unknown::before, .push-health.unknown::before { background: #9aa3b3; }
+.push-health { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--green); }
+.push-health::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+.push-health.failing { color: var(--red); }
+.push-health.failing::before { background: var(--red); }
+.push-health.unknown { color: var(--muted); font-weight: 400; }
 .empty { padding: 18px 16px; color: var(--muted); font-size: 14px; }
 
 .connect { padding: 20px; }
@@ -123,6 +131,13 @@ form { margin-top: 18px; }
 .ghost:hover { color: var(--ink); border-color: #b9c0cc; }
 .remove-button { color: var(--red); }
 .remove-button:hover { background: var(--red-wash); }
+.push-intro { color: var(--muted); font-size: 14px; max-width: 62ch; }
+.steps.flush { padding: 0; margin-top: 14px; }
+.steps.flush li:last-child { padding-bottom: 0; }
+#push-state[data-on="true"] { color: var(--green); font-weight: 600; }
+.push-on { margin-top: 12px; }
+.push-on p { font-size: 14px; }
+.push-on .ghost { margin-top: 14px; }
 .footnote { margin: 28px 4px 0; color: var(--muted); font-size: 13px; }
 
 dialog { width: min(420px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: var(--radius-lg);
@@ -219,6 +234,34 @@ dialog p { color: var(--muted); font-size: 14px; }
         <select id="mailboxes"></select>
         <button id="choose-button" class="primary" type="button">Connect this mailbox</button>
       </div>
+    </div>
+  </section>
+
+  <section class="group" aria-labelledby="push-heading">
+    <div class="group-head"><h2 id="push-heading">Instant Gmail notifications</h2><span id="push-state">Off</span></div>
+    <div class="panel connect">
+      <p class="push-intro">Gmail tells Mail Tray about new mail within seconds, instead of waiting for the next check. It uses Pub/Sub in your own Google Cloud project, and mail access stays read-only.</p>
+      <div id="push-off">
+        <ol class="steps flush">
+          <li><div><strong>Enable the Pub/Sub API</strong><p>In the same project as your Gmail OAuth client.</p></div><a href="https://console.cloud.google.com/apis/library/pubsub.googleapis.com" target="_blank" rel="noopener noreferrer">Open ↗</a></li>
+          <li><div><strong>Enter the project ID</strong><p>It's in the console's project picker, for example my-project-123.</p></div></li>
+        </ol>
+        <form id="push-form" autocomplete="off">
+          <div class="field"><label for="push-project-input">Project ID</label>
+            <input id="push-project-input" name="project" required maxlength="30" spellcheck="false" autocapitalize="off" placeholder="my-project-123"></div>
+          <div class="form-actions">
+            <button class="primary" id="push-button" type="submit">Turn on</button>
+            <p class="hint">Then add your Gmail account again above to allow Pub/Sub access.</p>
+          </div>
+        </form>
+      </div>
+      <div id="push-on" class="push-on" hidden>
+        <p>On for project <strong id="push-project"></strong>. Mail Tray creates its topic and subscription there, then switches over within a few seconds.</p>
+        <p id="push-health" class="push-health unknown" role="status"></p>
+        <p class="hint" id="push-hint">Not working? Add your Gmail account again above so it can use Pub/Sub, and check that the Pub/Sub API is enabled.</p>
+        <button id="push-off-button" class="ghost" type="button">Turn off</button>
+      </div>
+      <p id="push-error" class="form-error" role="alert"></p>
     </div>
   </section>
 
@@ -322,7 +365,11 @@ function renderAccounts(accounts) {
     const address = document.createElement('strong');
     address.textContent = account.email;
     const detail = document.createElement('small');
-    detail.textContent = account.provider === 'gmail' ? 'Gmail' : 'Zoho Mail';
+    const providerName = account.provider === 'gmail' ? 'Gmail' : 'Zoho Mail';
+    const [text, tone] = accountHealth(account, lastTrayRunning);
+    detail.textContent = providerName + ': ' + text;
+    detail.classList.toggle('signed-out', tone === 'bad');
+    detail.classList.toggle('unknown', tone === 'unknown');
     identity.append(address, detail);
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -355,6 +402,50 @@ $('confirm-remove').addEventListener('click', async () => {
   } finally { $('confirm-remove').disabled = false; }
 });
 
+let lastTrayRunning = true;
+function accountHealth(account, trayRunning) {
+  if (account.signed_in === false) return ['sign-in missing. Add this account again below.', 'bad'];
+  if (!trayRunning) return ["not being checked. Start Mail Tray from your app launcher.", 'unknown'];
+  if (!account.health) return ['waiting for the first check…', 'unknown'];
+  if (account.health.ok) return ['working', 'ok'];
+  return [account.health.message, 'bad'];
+}
+function pushHealth(push, trayRunning) {
+  if (!trayRunning) return ["Mail Tray isn't running, so push is paused.", 'unknown'];
+  if (push.working === '') return ['Working. New Gmail arrives within seconds.', 'ok'];
+  if (push.working === null || push.working === undefined || push.working === 'Starting…') return ['Starting…', 'unknown'];
+  return ['Not working: ' + push.working, 'failing'];
+}
+let lastPush = '';
+function renderPush(push) {
+  const fingerprint = JSON.stringify(push);
+  if (fingerprint === lastPush) return;
+  lastPush = fingerprint;
+  $('push-state').textContent = push.enabled ? 'On' : 'Off';
+  $('push-state').dataset.on = String(push.enabled);
+  $('push-off').hidden = push.enabled;
+  $('push-on').hidden = !push.enabled;
+  $('push-project').textContent = push.project;
+  const [pushText, pushTone] = pushHealth(push, lastTrayRunning);
+  $('push-health').textContent = pushText;
+  $('push-health').className = 'push-health ' + pushTone;
+  $('push-hint').hidden = pushTone !== 'failing';
+  $('push-error').textContent = push.error;
+}
+$('push-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('push-error').textContent = '';
+  $('push-button').disabled = true;
+  try { await post('/push', {project: $('push-project-input').value.trim()}); await refresh(); }
+  catch (error) { $('push-error').textContent = error.message; }
+  finally { $('push-button').disabled = false; }
+});
+$('push-off-button').addEventListener('click', async () => {
+  $('push-error').textContent = '';
+  try { await post('/push', {project: ''}); await refresh(); }
+  catch (error) { $('push-error').textContent = error.message; }
+});
+
 async function refresh() {
   try {
     const response = await fetch('/status', {cache: 'no-store'});
@@ -368,7 +459,9 @@ async function refresh() {
     if ($('status-title').textContent !== title) $('status-title').textContent = title;
     if ($('status-message').textContent !== data.message) $('status-message').textContent = data.message;
     $('connect-button').disabled = ['authorizing', 'choosing'].includes(data.stage);
+    if (lastTrayRunning !== data.tray_running) { lastTrayRunning = data.tray_running; lastAccounts = ''; lastPush = ''; }
     renderAccounts(data.accounts);
+    renderPush(data.push);
     $('mailbox').hidden = data.stage !== 'choosing';
     if (data.stage === 'choosing') {
       const choices = data.mailboxes.join('\u0000');
