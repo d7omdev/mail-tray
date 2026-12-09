@@ -47,7 +47,7 @@ To start automatically after login, add `mail-tray` in your desktop's autostart 
 
 - **Accounts:** `~/.config/mail-tray/accounts.json` (or `$XDG_CONFIG_HOME/mail-tray/accounts.json`) — provider, email and (for Zoho) mailbox ID; no OAuth tokens or passwords.
 - **Preferences:** `~/.config/mail-tray/settings.ini` (or `$XDG_CONFIG_HOME/mail-tray/settings.ini`) — created by the installer or `mail-tray config`, with editable settings: `poll_interval_seconds` (2–3600; Zoho has unpublished rate limits, so 3 or more is safer), `open_setup_on_first_run`, `enabled` and `show_preview` under `[Notifications]`, and `recent_items` under `[Tray]` (1–30). Restart Mail Tray after editing. `mail-tray config` prints the exact location; **Open settings file…** is in the tray menu.
-- **OAuth credentials:** your desktop's Secret Service keyring under `mail-tray` (not in the config file).
+- **OAuth credentials:** your desktop's Secret Service keyring under `mail-tray` (not in the config file). They are saved in the stable **Login** collection, so a desktop that keeps replacing its *default* collection can't hide them between logins; entries saved in older collections are still found and moved to **Login** the next time they are saved.
 - **Notification deduplication:** `~/.local/state/mail-tray/seen.json` (or `$XDG_STATE_HOME/mail-tray/seen.json`) — recent message IDs only.
 
 For example, to check every two minutes and hide sender/subject in desktop notifications, edit `settings.ini`:

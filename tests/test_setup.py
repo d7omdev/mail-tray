@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 import requests
 
-from mailtray import __main__ as cli, auth, setup_service, storage
+from mailtray import __main__ as cli, auth, secret_store, setup_service, storage
 from mailtray.setup_web import make_server
 
 
@@ -14,7 +14,7 @@ from mailtray.setup_web import make_server
 def wizard(tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path))
     monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))  # Never the real tray status.
-    monkeypatch.setattr(auth.keyring, 'get_password', lambda service, key: None)  # Never the real keyring.
+    monkeypatch.setattr(secret_store.keyring, 'get_password', lambda service, key: None)  # Never the real keyring.
     server = make_server()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -79,7 +79,7 @@ def test_browser_setup_succeeds_without_exposing_credentials(wizard):
                 break
             time.sleep(.01)
         assert status['stage'] == 'connected'
-        assert status['accounts'] == [{'id': 'gmail:google:me@example.com', 'provider': 'gmail', 'email': 'me@example.com', 'signed_in': False, 'health': None}]
+        assert status['accounts'] == [{'id': 'gmail:google:me@example.com', 'provider': 'gmail', 'email': 'me@example.com', 'client_id': '', 'region': 'com', 'signed_in': False, 'health': None}]
         assert 'within a minute' in status['message']
         assert secret not in response.text + str(status) + requests.get(base, timeout=5).text
     assert post(base, server, '/close', {}).status_code == 200
@@ -163,7 +163,9 @@ def test_guided_setup_oauth_callback_to_final_account_status(wizard):
                 break
             time.sleep(.01)
         assert status['stage'] == 'connected'
-        assert status['accounts'] == [{'id': 'gmail:google:user@example.com', 'email': 'user@example.com', 'provider': 'gmail', 'signed_in': False, 'health': None}]
+        assert status['accounts'] == [{'id': 'gmail:google:user@example.com', 'email': 'user@example.com',
+                                       'provider': 'gmail', 'client_id': 'desktop-id', 'region': 'com',
+                                       'signed_in': False, 'health': None}]
         assert callback_page and 'Return to Mail Tray setup' in callback_page[0]
         assert 'private-access' not in str(status)
         secret_set.assert_called_once()
@@ -301,7 +303,7 @@ def test_status_flags_accounts_whose_sign_in_is_missing(wizard):
         {'id': 'gmail:google:a@x.com', 'provider': 'gmail', 'email': 'a@x.com'},
         {'id': 'gmail:google:b@x.com', 'provider': 'gmail', 'email': 'b@x.com'}]})
     stored = {'gmail:google:a@x.com': '{"access_token": "private-access"}'}
-    with patch.object(auth.keyring, 'get_password', side_effect=lambda service, key: stored.get(key)):
+    with patch.object(secret_store.keyring, 'get_password', side_effect=lambda service, key: stored.get(key)):
         status = requests.get(base + '/status', timeout=5).json()
     assert [a['signed_in'] for a in status['accounts']] == [True, False]
     assert 'private-access' not in str(status)
@@ -340,3 +342,23 @@ def test_status_reports_tray_health_and_detects_stopped_tray(wizard, monkeypatch
     assert requests.get(base + '/status', timeout=5).json()['tray_running'] is False  # Stale: tray stopped.
     health_file.write_text('{broken')
     assert requests.get(base + '/status', timeout=5).json()['tray_running'] is False
+
+
+def test_sign_in_again_reuses_saved_client_or_asks_only_for_the_secret(wizard):
+    server, base = wizard
+    account = {'id': 'zoho:eu:a@x.com', 'provider': 'zoho', 'email': 'a@x.com',
+               'client_id': 'zoho-client', 'region': 'eu', 'account_id': '1'}
+    storage.save(storage.config_dir() / 'accounts.json', {'accounts': [account]})
+    assert requests.post(base + '/reconnect', data={'id': account['id']}, timeout=5).status_code == 403  # CSRF.
+    assert post(base, server, '/reconnect', {'id': 'nope'}).status_code == 404
+    with patch('mailtray.setup_web.secret_get', side_effect=RuntimeError('No saved OAuth credentials')), \
+         patch.object(server.state, 'start') as start:
+        assert post(base, server, '/reconnect', {'id': account['id']}).status_code == 428
+    start.assert_not_called()
+    status = requests.get(base + '/status', timeout=5).json()
+    assert (status['accounts'][0]['client_id'], status['accounts'][0]['region']) == ('zoho-client', 'eu')
+    assert 'client_secret' not in str(status)
+    with patch('mailtray.setup_web.secret_get', return_value={'client_id': 'zoho-client', 'client_secret': 's'}), \
+         patch.object(server.state, 'start', return_value=True) as start:
+        assert post(base, server, '/reconnect', {'id': account['id']}).status_code == 202
+    start.assert_called_once_with('zoho', 'zoho-client', 's', 'eu')

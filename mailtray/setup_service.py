@@ -5,8 +5,8 @@ from collections.abc import Callable
 import keyring
 import requests
 
-from . import storage
-from .auth import SERVICE, authorize, secret_set
+from . import secret_store, storage
+from .auth import authorize, secret_set
 from .providers import get
 
 REGIONS = ("com", "eu", "in", "com.au", "jp", "ca", "com.cn")
@@ -47,7 +47,9 @@ def connect_account(provider: str, client_id: str, client_secret: str, region: s
         raise RuntimeError(f"{provider.title()} API refused access ({status or 'unknown status'}). "
                            "Check the API setup and mailbox permissions.") from None
     identifier = f"{provider}:{region if provider == 'zoho' else 'google'}:{email}"
-    account = {"id": identifier, "provider": provider, "email": email, **extra}
+    # The client ID isn't secret (it's in every sign-in URL); keeping it here means signing in
+    # again never needs it re-pasted, even if the keyring loses the client secret.
+    account = {"id": identifier, "provider": provider, "email": email, "client_id": client_id, **extra}
     existing = storage.accounts()
     secret_set(identifier, credentials)  # Fail closed if secure storage is unavailable.
     storage.save(storage.config_dir() / "accounts.json", {
@@ -63,9 +65,8 @@ def remove_account(identifier: str) -> dict:
     if account is None:
         raise ValueError("This account is not connected. Refresh setup and try again.")
     try:
-        if keyring.get_password(SERVICE, identifier) is not None:
-            keyring.delete_password(SERVICE, identifier)
-    except keyring.errors.KeyringError as exc:
+        secret_store.delete(identifier)
+    except (keyring.errors.KeyringError, RuntimeError) as exc:
         raise RuntimeError("Could not remove credentials from the desktop keyring. "
                            "Unlock the keyring and retry.") from exc
     storage.save(storage.config_dir() / "accounts.json", {

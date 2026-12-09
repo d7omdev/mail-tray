@@ -88,9 +88,9 @@ class MailTray:
         # Curated text only: never show raw HTTP bodies, which can contain tokens.
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if isinstance(exc, RuntimeError) and "No saved OAuth credentials" in str(exc):
-            return "Sign-in missing. Add this account again in setup."
+            return "Sign-in missing. Open setup and choose Sign in again."
         if status in (400, 401):
-            return "Sign-in expired or was revoked. Add this account again in setup."
+            return "Sign-in expired or was revoked. Open setup and choose Sign in again."
         if status == 403:
             return "Access refused. Check the mail API is enabled for your OAuth project."
         if isinstance(exc, (requests.ConnectionError, requests.Timeout)):

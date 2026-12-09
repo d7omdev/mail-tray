@@ -1,4 +1,10 @@
-"""OAuth authorization-code flow with localhost callback and keyring token storage."""
+"""OAuth authorization-code flow with localhost callback and keyring token storage.
+
+Tokens go to the desktop keyring's stable Login collection, not to whatever collection
+is currently the default: on some desktops that default is replaced with a new empty
+collection between logins, which made saved tokens disappear and accounts look
+disconnected. Reads search every unlocked collection, so older saves are still found.
+"""
 
 import base64
 import hashlib
@@ -10,9 +16,9 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-import keyring
 import requests
 
+from . import secret_store
 from .settings import load_settings
 
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -21,21 +27,21 @@ GOOGLE_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 # Requested only when Gmail push is configured, so pulling events from your own subscription works.
 PUBSUB_SCOPE = "https://www.googleapis.com/auth/pubsub"
 ZOHO_SCOPES = "ZohoMail.accounts.READ,ZohoMail.folders.READ,ZohoMail.messages.READ"
-SERVICE = "mail-tray"
+SERVICE = secret_store.SERVICE
 # The fetch worker and the Gmail push thread can refresh the same account at once.
 _token_locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
 
 def secret_get(account_id: str) -> dict:
-    value = keyring.get_password(SERVICE, account_id)
+    value = secret_store.get(account_id)
     if not value:
         raise RuntimeError(f"No saved OAuth credentials for {account_id}; run setup again")
     return json.loads(value)
 
 
 def secret_set(account_id: str, value: dict) -> None:
-    keyring.set_password(SERVICE, account_id, json.dumps(value))
+    secret_store.put(account_id, json.dumps(value))
 
 
 def token_url(account: dict) -> str:

@@ -130,6 +130,9 @@ form { margin-top: 18px; }
 .ghost { color: var(--muted); border-color: var(--line); background: var(--surface); }
 .ghost:hover { color: var(--ink); border-color: #b9c0cc; }
 .remove-button { color: var(--red); }
+.again-button { min-height: 36px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--blue); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.again-button:hover { background: var(--blue-wash); border-color: transparent; }
 .remove-button:hover { background: var(--red-wash); }
 .push-intro { color: var(--muted); font-size: 14px; max-width: 62ch; }
 .steps.flush { padding: 0; margin-top: 14px; }
@@ -159,7 +162,9 @@ dialog p { color: var(--muted); font-size: 14px; }
   .steps li { grid-template-columns: 26px 1fr; }
   .steps a, .steps .step-action { grid-column: 2; justify-self: start; margin-top: 6px; }
   .form-actions { flex-direction: column; align-items: stretch; }
-  .accounts li { padding: 12px; gap: 10px; }
+  .accounts li { padding: 12px; gap: 10px; flex-wrap: wrap; }
+  .account-identity { flex-basis: calc(100% - 40px); }
+  .again-button { margin-left: 38px; }
 }
 </style>
 </head>
@@ -284,7 +289,22 @@ let pendingRemoval = null;
 let refreshTimer;
 let firstRender = true;
 
+// Each provider keeps its own form values, so a Gmail secret never shows up on the Zoho tab.
+const drafts = {gmail: {}, zoho: {}};
+let knownAccounts = [];
+function saveDraft() {
+  drafts[provider] = {client_id: $('client-id').value, client_secret: $('client-secret').value,
+                      region: $('region').value};
+}
+function loadDraft(name) {
+  const draft = drafts[name];
+  const known = knownAccounts.find(account => account.provider === name && account.client_id);
+  $('client-id').value = draft.client_id ?? (known ? known.client_id : '');
+  $('client-secret').value = draft.client_secret ?? '';
+  $('region').value = draft.region ?? (known && name === 'zoho' ? known.region : 'com');
+}
 function chooseProvider(name) {
+  if (name !== provider) { saveDraft(); loadDraft(name); }
   provider = name;
   $('provider').value = name;
   $('guide-length').textContent = name === 'gmail' ? '4 steps' : '3 steps';
@@ -346,13 +366,37 @@ $('close').addEventListener('click', async () => {
   } catch (error) { $('form-error').textContent = error.message; }
 });
 
+async function signInAgain(account) {
+  $('form-error').textContent = '';
+  const response = await fetch('/reconnect', {
+    method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded', 'X-Setup-Token': csrf},
+    body: new URLSearchParams({id: account.id})
+  });
+  if (response.status === 428) {
+    // The keyring lost this account's client: pre-fill what's known, ask only for the secret.
+    chooseProvider(account.provider);
+    if (account.client_id) $('client-id').value = account.client_id;
+    if (account.provider === 'zoho') $('region').value = account.region;
+    $('client-secret').value = '';
+    $('form-error').textContent = 'Paste the client secret for ' + account.email +
+      ' once, then sign in. Mail Tray keeps it in your keyring after that.';
+    $('connect').scrollIntoView({behavior: 'smooth', block: 'center'});
+    $('client-secret').focus({preventScroll: true});
+    return;
+  }
+  if (!response.ok) { $('form-error').textContent = await response.text(); return; }
+  await refresh();
+}
+
 function renderAccounts(accounts) {
+  knownAccounts = accounts;
   const fingerprint = JSON.stringify(accounts);
   if (fingerprint === lastAccounts) return;
   lastAccounts = fingerprint;
   $('accounts-empty').hidden = accounts.length > 0;
   $('account-count').textContent = accounts.length ? accounts.length + ' connected' : '';
   if (firstRender && accounts.length) $('guide').open = false;
+  if (firstRender && !$('client-id').value && !$('client-secret').value) loadDraft(provider);
   firstRender = false;
   $('accounts').replaceChildren();
   for (const account of accounts) {
@@ -383,7 +427,13 @@ function renderAccounts(accounts) {
       $('remove-dialog').showModal();
       $('cancel-remove').focus();
     });
-    row.append(icon, identity, remove);
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'again-button';
+    again.textContent = 'Sign in again';
+    again.setAttribute('aria-label', 'Sign in again to ' + account.email);
+    again.addEventListener('click', () => signInAgain(account));
+    row.append(icon, identity, again, remove);
     $('accounts').append(row);
   }
 }
@@ -404,7 +454,7 @@ $('confirm-remove').addEventListener('click', async () => {
 
 let lastTrayRunning = true;
 function accountHealth(account, trayRunning) {
-  if (account.signed_in === false) return ['sign-in missing. Add this account again below.', 'bad'];
+  if (account.signed_in === false) return ['sign-in missing. Choose Sign in again.', 'bad'];
   if (!trayRunning) return ["not being checked. Start Mail Tray from your app launcher.", 'unknown'];
   if (!account.health) return ['waiting for the first check…', 'unknown'];
   if (account.health.ok) return ['working', 'ok'];

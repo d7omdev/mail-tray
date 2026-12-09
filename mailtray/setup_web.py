@@ -31,8 +31,9 @@ def signed_in(account_id: str) -> bool | None:
     try:
         secret_get(account_id)
         result: bool | None = True
-    except RuntimeError:  # secret_get's "no saved credentials".
-        result = False
+    except RuntimeError as exc:
+        # Missing sign-in vs. a keyring that can't be read right now (unknown).
+        result = False if "No saved OAuth credentials" in str(exc) else None
     except Exception:
         result = None
     _signed_in_cache[account_id] = (time.monotonic(), result)
@@ -87,6 +88,7 @@ class SetupState:
         # Keyring and file reads stay outside the lock so they never block sign-in actions.
         health = tray_health()
         accounts = [{"id": a["id"], "provider": a["provider"], "email": a["email"],
+                     "client_id": a.get("client_id", ""), "region": a.get("region", "com"),
                      "signed_in": signed_in(a["id"]),
                      "health": (health or {}).get("accounts", {}).get(a["id"])}
                     for a in storage.accounts()]
@@ -253,6 +255,25 @@ def make_server() -> ThreadingHTTPServer:
                     self._send(200, b"Mailbox selected", "text/plain")
                 else:
                     self._send(400, b"Choose a mailbox from the list", "text/plain")
+            elif path == "/reconnect":
+                identifier = fields.get("id", [""])[0]
+                account = next((a for a in storage.accounts() if a["id"] == identifier), None)
+                if account is None:
+                    self._send(404, b"Account not found. Refresh setup and retry.", "text/plain")
+                    return
+                try:
+                    saved = secret_get(identifier)  # Holds the client used last time.
+                except Exception:
+                    saved = {}
+                client_id = saved.get("client_id") or account.get("client_id", "")
+                client_secret = saved.get("client_secret", "")
+                if not client_id or not saved:
+                    # Keyring lost the client: the page pre-fills what it can and asks for the rest.
+                    self._send(428, b"Paste the client secret once to sign in again", "text/plain")
+                elif state.start(account["provider"], client_id, client_secret, account.get("region", "com")):
+                    self._send(202, b"Sign-in started", "text/plain")
+                else:
+                    self._send(409, b"Finish the current connection first", "text/plain")
             elif path == "/remove":
                 identifier = fields.get("id", [""])[0]
                 if not identifier or len(identifier) > 512:
