@@ -1,5 +1,6 @@
 """Linux AppIndicator tray UI; network work stays off the GTK main loop."""
 
+import shutil
 import subprocess
 import sys
 import threading
@@ -10,13 +11,14 @@ from importlib.resources import files
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("AyatanaAppIndicator3", "0.1")
 gi.require_version("Notify", "0.7")
 import requests
-from gi.repository import AyatanaAppIndicator3, Gio, GLib, Gtk, Notify
+from gi.repository import AyatanaAppIndicator3, Gdk, Gio, GLib, Gtk, Notify
 
 from . import push, storage
-from .core import Message, SeenState, reconcile
+from .core import Message, SeenState, find_code, reconcile
 from .providers import fetch, inbox_url
 from .settings import load_settings, settings_path
 
@@ -192,11 +194,16 @@ class MailTray:
         provider = account["provider"]
         # Padded tile version: bare logos look cropped on dark notification backgrounds.
         icon = str(files("mailtray").joinpath("icons", f"notify-{provider}.png"))
-        body = f"{message.sender}\n{message.subject}" if self.settings.show_preview else "New message"
+        body = (f"{message.sender}\n{message.subject}\n\n{message.snippet}".rstrip()
+                if self.settings.show_preview else "New message")
         notification = Notify.Notification.new(f"New mail · {account['email']}", body, icon)
         # "default" is the click-the-notification action; some daemons also draw it as a
         # button, so a second explicit button would show up twice.
         notification.add_action("default", "Open mail", self.open_notification, message.url)
+        code = find_code(message)
+        if code:
+            label = f"Copy code {code}" if self.settings.show_preview else "Copy code"
+            notification.add_action("copy-code", label, self.copy_code, code)
         notification.connect("closed", self.notification_closed)
         self.notifications.append(notification)  # Keep callbacks alive until dismissal.
         notification.show()
@@ -211,6 +218,16 @@ class MailTray:
             Gio.AppInfo.launch_default_for_uri(url, None)
         except GLib.Error:
             print("Mail Tray: Could not open browser; check your default browser settings", file=sys.stderr)
+
+    @staticmethod
+    def copy_code(notification: Notify.Notification, action: str, code: str) -> None:
+        # GTK can't own the Wayland clipboard without a focused window, so use wl-copy there.
+        if GLib.getenv("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
+            subprocess.run(["wl-copy", "--", code], check=False, timeout=5)
+        else:
+            clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            clipboard.set_text(code, -1)
+            clipboard.store()
 
     @staticmethod
     def open_notification(notification: Notify.Notification, action: str, url: str) -> None:

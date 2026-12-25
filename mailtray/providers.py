@@ -55,7 +55,8 @@ def gmail_mail(account: dict, token: str) -> tuple[list[Message], int]:
         url = f"https://mail.google.com/mail/u/?authuser={quote(account['email'], safe='')}#all/{quote(detail['threadId'], safe='')}"
         result.append(Message(item["id"], headers.get("from", "Unknown sender"),
                               headers.get("subject", "(no subject)"), url,
-                              "UNREAD" in detail.get("labelIds", [])))
+                              "UNREAD" in detail.get("labelIds", []),
+                              unescape(detail.get("snippet", ""))))
     _gmail_cache[account["email"]] = {message.id: message for message in result}
     return result, int(labels.get("messagesUnread", 0))
 
@@ -91,7 +92,8 @@ def zoho_mail(account: dict, token: str) -> tuple[list[Message], int]:
     # Zoho does not document stable per-message web URLs; open the Inbox instead.
     messages = [Message(str(row["messageId"]), unescape(row.get("fromAddress") or row.get("sender") or "Unknown sender"),
                         unescape(row.get("subject") or "(no subject)"), f"{host}/zm/#mail/folder/inbox",
-                        str(row.get("status")) == "0") for row in data.get("data", [])]
+                        str(row.get("status")) == "0", unescape(row.get("summary") or ""))
+                for row in data.get("data", [])]
     # The unread count costs a second request, so refetch it only when the newest 50 change
     # (new mail, or one of them read/unread) or it's older than ZOHO_UNREAD_MAX_AGE.
     # Halving requests per check lets Zoho be checked more often at the same load.
